@@ -1838,7 +1838,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 val myIds = runCatching { repo.getMyLoans(status = "taken") }
                     .getOrNull()?.results?.mapNotNull { it.id }?.toSet() ?: return@launch
-                if (loan.id != null && loan.id in myIds) currentLoanIsMyLoan = true
+                // Ignore a late answer if another loan has been opened meanwhile.
+                if (loan.id != null && loan.id in myIds && currentLoan?.id == loan.id) currentLoanIsMyLoan = true
             }
         }
     }

@@ -42,6 +42,8 @@ fun LoanDetailScreen(
 ) {
     val loan = viewModel.currentLoan ?: run { onBack(); return }
     val isMyLoan = viewModel.currentLoanIsMyLoan
+    // Staff/superuser may also return loans of other people.
+    val canReturn = isMyLoan || viewModel.isPrivileged
     val isTaken = loan.status.equals("taken", ignoreCase = true)
     val returnState = viewModel.returnLoanState
 
@@ -57,7 +59,10 @@ fun LoanDetailScreen(
         AlertDialog(
             onDismissRequest = { showReturnConfirm = false },
             title = { Text("Return loan") },
-            text = { Text("Mark loan #${loan.id} as returned?") },
+            text = {
+                val borrower = loan.personName?.takeIf { !isMyLoan && it.isNotBlank() }
+                Text("Mark loan #${loan.id}${borrower?.let { " of $it" } ?: ""} as returned?")
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showReturnConfirm = false
@@ -163,7 +168,7 @@ fun LoanDetailScreen(
                     Text(returnState.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
 
-                if (isMyLoan && isTaken) {
+                if (canReturn && isTaken) {
                     Button(
                         onClick = { showReturnConfirm = true },
                         enabled = !returnState.isLoading,
