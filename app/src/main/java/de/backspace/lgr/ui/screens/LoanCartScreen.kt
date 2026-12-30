@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,12 +26,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import de.backspace.lgr.data.model.Person
 import de.backspace.lgr.viewmodel.AppViewModel
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private val GREY_CART = Color(0xFF9E9E9E)
+
+private fun personDisplay(p: Person): String =
+    listOf(p.firstname, p.lastname).filter { it.isNotBlank() }.joinToString(" ").ifBlank { p.nickname }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,7 +44,7 @@ fun LoanCartScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
     onBarcodeClick: (String) -> Unit,
-    onConfirmed: () -> Unit
+    onConfirmed: (forOther: Boolean) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
@@ -52,7 +60,7 @@ fun LoanCartScreen(
 
     LaunchedEffect(loanState.data) {
         if (loanState.data?.message?.contains("created") == true) {
-            onConfirmed()
+            onConfirmed(viewModel.lastLoanForOther)
         }
     }
 
@@ -118,6 +126,96 @@ fun LoanCartScreen(
                     },
                     singleLine = true
                 )
+            }
+
+            // Borrower picker — staff/superuser may loan on behalf of another person.
+            // Same type-ahead UI and behaviour as the Owner field in the barcode forms.
+            if (viewModel.isPrivileged) {
+                item {
+                    var personSuggestions by remember { mutableStateOf<List<Person>>(emptyList()) }
+                    var showPersonSuggestions by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(viewModel.loanForPersonQuery, viewModel.loanForSelectedPerson) {
+                        val query = viewModel.loanForPersonQuery
+                        if (query.length < 2 || viewModel.loanForSelectedPerson != null) {
+                            personSuggestions = emptyList()
+                            showPersonSuggestions = false
+                            return@LaunchedEffect
+                        }
+                        delay(300)
+                        val results = viewModel.searchPersons(query)
+                            .sortedBy { personDisplay(it).lowercase() }
+                        personSuggestions = results
+                        showPersonSuggestions = results.isNotEmpty()
+                    }
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = viewModel.loanForPersonQuery,
+                                onValueChange = {
+                                    viewModel.loanForPersonQuery = it
+                                    viewModel.loanForSelectedPerson = null
+                                },
+                                label = { Text("Loan for (optional)") },
+                                placeholder = { Text("Defaults to you") },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                isError = viewModel.loanForPersonUnresolved,
+                                supportingText = if (viewModel.loanForPersonUnresolved) {
+                                    { Text("Pick a person from the suggestions or clear the field") }
+                                } else null,
+                                trailingIcon = {
+                                    if (viewModel.loanForPersonQuery.isNotEmpty()) {
+                                        IconButton(onClick = {
+                                            viewModel.resetLoanForPerson()
+                                            personSuggestions = emptyList()
+                                            showPersonSuggestions = false
+                                        }) {
+                                            Icon(Icons.Default.Clear, contentDescription = "Clear")
+                                        }
+                                    }
+                                }
+                            )
+                            IconButton(onClick = { viewModel.fillLoanForWithCurrentUser() }) {
+                                Icon(
+                                    Icons.Default.Person,
+                                    contentDescription = "Set to current user",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        if (showPersonSuggestions) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                            ) {
+                                Column {
+                                    personSuggestions.forEach { person ->
+                                        val display = personDisplay(person)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    viewModel.loanForPersonQuery = display
+                                                    viewModel.loanForSelectedPerson = person
+                                                    showPersonSuggestions = false
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                        ) {
+                                            Text(display, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        HorizontalDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item { Spacer(Modifier.height(4.dp)) }
@@ -287,7 +385,8 @@ fun LoanCartScreen(
                     ) { Text("Preview") }
                     Button(
                         onClick = { viewModel.confirmLoan(effectiveDate, description.takeIf { it.isNotBlank() }) },
-                        enabled = hasPreview && availableItems.isNotEmpty() && !loanState.isLoading,
+                        enabled = hasPreview && availableItems.isNotEmpty() && !loanState.isLoading &&
+                            !viewModel.loanForPersonUnresolved,
                         modifier = Modifier.weight(1f)
                     ) {
                         if (loanState.isLoading) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)

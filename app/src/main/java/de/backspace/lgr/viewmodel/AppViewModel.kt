@@ -113,6 +113,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var loanState by mutableStateOf(UiState<LoanResponse>())
     var loanConflictMessage by mutableStateOf<String?>(null)
         private set
+    // Borrower for a new loan (privileged users only); defaults to the current user when unset.
+    var loanForPersonQuery by mutableStateOf("")
+    var loanForSelectedPerson by mutableStateOf<Person?>(null)
+    // Whether the most recently created loan was for someone other than the current user.
+    var lastLoanForOther = false
+        private set
     var currentLoan by mutableStateOf<Loan?>(null)
         private set
     var currentLoanIsMyLoan by mutableStateOf(false)
@@ -352,6 +358,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val isAuthenticated get() = auth.data?.authenticated == true
     val username get() = auth.data?.username
+    // Staff/superuser may loan on behalf of another person (see the Loan Cart borrower picker).
+    val isPrivileged get() = auth.data?.let { it.isStaff || it.isSuperuser } == true
 
     private var searchJob: Job? = null
     private var childLoanJob: Job? = null
@@ -695,6 +703,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .getOrNull()?.results ?: emptyList()
     }
 
+    // Set the new-loan borrower to the logged-in user.
+    fun fillLoanForWithCurrentUser() = viewModelScope.launch {
+        val uname = username ?: return@launch
+        val results = runCatching { repo.getPersons(search = uname, limit = 10) }
+            .getOrNull()?.results ?: return@launch
+        val person = results.find { it.nickname == uname } ?: results.firstOrNull() ?: return@launch
+        loanForPersonQuery = listOf(person.firstname, person.lastname)
+            .filter { it.isNotBlank() }.joinToString(" ").ifBlank { person.nickname }
+        loanForSelectedPerson = person
+    }
+
+    fun resetLoanForPerson() { loanForPersonQuery = ""; loanForSelectedPerson = null }
+
+    // The selected borrower's Person id (parsed from its URL), for the loan payload.
+    private fun loanForPersonId(): Int? =
+        loanForSelectedPerson?.url?.trimEnd('/')?.substringAfterLast('/')?.toIntOrNull()
+
+    // A name was typed but no person picked: confirming would silently loan to the current user.
+    val loanForPersonUnresolved: Boolean
+        get() = isPrivileged && loanForPersonQuery.isNotBlank() && loanForPersonId() == null
+
     suspend fun searchBarcodes(query: String): List<Barcode> {
         if (query.isBlank()) return emptyList()
         val results = runCatching { repo.getBarcodes(search = query, limit = 20) }
@@ -905,6 +934,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 ApiClient.configure(serverUrl)
                 auth = UiState(data = it)
                 selectedBarcodes = emptySet()
+                resetLoanForPerson()
             }
             .onFailure { auth = UiState(error = it.localizedMessage) }
     }
@@ -1869,19 +1899,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun confirmLoan(returnDate: String?, description: String?) = viewModelScope.launch {
+        if (loanForPersonUnresolved) return@launch
         val codesToLoan = loanState.data?.items?.map { it.code }
             ?.takeIf { it.isNotEmpty() }
             ?: selectedBarcodes.toList()
+        // Only privileged users may loan on behalf of another person; the backend enforces this too.
+        val personId = if (isPrivileged) loanForPersonId() else null
+        val forOther = personId != null &&
+            !loanForSelectedPerson?.nickname.equals(username, ignoreCase = true)
         loanConflictMessage = null
         loanState = UiState(isLoading = true)
-        runCatching { repo.loanBarcodes(codesToLoan, returnDate, description, preview = false) }
+        runCatching { repo.loanBarcodes(codesToLoan, returnDate, description, preview = false, person = personId) }
             .onSuccess {
+                lastLoanForOther = forOther
                 loanState = UiState(data = it)
                 if (it.message?.contains("created") == true) {
                     selectedBarcodes = emptySet()
                     selectedBarcodeDetails = emptyMap()
+                    resetLoanForPerson()
                     loadBarcodes()
                     refreshMyLoans()
+                    refreshLoans()
                 }
             }
             .onFailure { e ->

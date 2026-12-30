@@ -364,8 +364,9 @@ When one or more barcodes have been added to the loan selection (via the shoppin
 3. Review the barcode list (each entry is a tappable link to its Barcode Detail). Remove items with ×.
 4. Optionally enter a **Description** for the loan.
 5. Optionally set a **Return date** via the calendar picker or by typing `YYYY-MM-DD`.
-6. **Preview** — shows which barcodes are available (green) and which are blocked (red, already on loan). Each entry is a tappable link to its Barcode Detail.
-7. **Confirm** — creates the loan with the available barcodes. On success, the cart is cleared and you are navigated to the My Loans tab.
+6. **Loan for** (staff/superuser only) — by default a loan is created for the logged-in user. Privileged users see a *Loan for* field with the same type-ahead person picker as the Owner field in the barcode forms (type to search, pick a suggestion, the person icon fills in the current user, × clears it) to loan on behalf of someone else. If a name is typed without picking a person, the field shows an error and **Confirm** stays disabled until you pick one or clear the field. The field is hidden for non-privileged users, and the backend independently ignores a borrower from anyone who is not staff/superuser.
+7. **Preview** — shows which barcodes are available (green) and which are blocked (red, already on loan). Each entry is a tappable link to its Barcode Detail.
+8. **Confirm** — creates the loan with the available barcodes. On success, the cart is cleared and you are navigated to the My Loans tab, or to the Loans tab if the loan is for someone else.
 
 ---
 

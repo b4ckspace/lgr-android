@@ -618,8 +618,10 @@ fun AppNavigation(viewModel: AppViewModel) {
                         viewModel.loadBarcode(code)
                         navController.navigate("barcode_detail")
                     },
-                    onConfirmed = {
-                        navController.navigate(Screen.MyLoans.route) {
+                    onConfirmed = { forOther ->
+                        // A loan for someone else is not listed under My Loans.
+                        val target = if (forOther) Screen.Loans else Screen.MyLoans
+                        navController.navigate(target.route) {
                             popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
                         }

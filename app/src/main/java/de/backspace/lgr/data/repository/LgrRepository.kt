@@ -123,13 +123,15 @@ class LgrRepository {
         codes: List<String>,
         returnDate: String?,
         description: String?,
-        preview: Boolean
+        preview: Boolean,
+        person: Int? = null
     ) = api.postLoan(
         LoanRequest(
             items = codes.map { BarcodeCodeItem(it) },
             returnDate = returnDate,
             description = description?.takeIf { it.isNotBlank() },
-            preview = preview
+            preview = preview,
+            person = person
         )
     )
 }

@@ -14,7 +14,9 @@ data class PagedResponse<T>(
 
 data class AuthStatus(
     @SerializedName("logged_in") val authenticated: Boolean,
-    val username: String?
+    val username: String?,
+    @SerializedName("is_staff") val isStaff: Boolean = false,
+    @SerializedName("is_superuser") val isSuperuser: Boolean = false
 )
 
 data class LoginRequest(
@@ -78,7 +80,9 @@ data class LoanRequest(
     val items: List<BarcodeCodeItem>,
     @SerializedName("return_date") val returnDate: String?,
     val description: String? = null,
-    val preview: Boolean = false
+    val preview: Boolean = false,
+    // Borrower Person id; only honoured by the backend for staff/superuser, omitted otherwise.
+    val person: Int? = null
 )
 
 data class BarcodeCodeItem(val code: String)
